@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b5394">
+  <title>QR Attendance Scanner</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+           background: #f4f6f8; color: #1f2933; }
+    header { background: #0b5394; color: #fff; padding: 14px 18px; display: flex;
+             justify-content: space-between; align-items: center; gap: 12px; }
+    header h1 { margin: 0; font-size: 1.15rem; }
+    header p  { margin: 3px 0 0; font-size: .85rem; opacity: .85; }
+    #clock { font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    main { max-width: 560px; margin: 0 auto; padding: 16px; }
+
+    #net { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+           padding: 10px 12px; border-radius: 10px; margin-bottom: 14px; font-size: .9rem; background: #fff; }
+    #net .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px;
+                background: #9aa5b1; vertical-align: middle; }
+    #net.online  .dot { background: #2f9e44; }
+    #net.offline .dot { background: #e8590c; }
+    #net.offline { background: #fff4e6; }
+    #syncBtn { padding: 7px 12px; font-size: .85rem; border: 0; border-radius: 8px; background: #e4e7eb;
+               cursor: pointer; white-space: nowrap; }
+
+    .label-row { display: flex; justify-content: space-between; align-items: center; margin: 4px 0 8px; }
+    .label-row h2 { margin: 0; font-size: .95rem; }
+    .auto { font-size: .85rem; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .sessions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+    .session { padding: 10px 12px; border: 2px solid #cbd2d9; border-radius: 10px; background: #fff;
+               text-align: left; cursor: pointer; color: #1f2933; font-size: .95rem; }
+    .session strong { display: block; font-size: 1.05rem; }
+    .session small { display: block; color: #616e7c; font-size: .8rem; margin-top: 2px; }
+    .session .group { display: block; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: #616e7c; }
+    .session.active { border-color: #0b5394; background: #e7f0fb; }
+    .session.active strong { color: #0b5394; }
+
+    #reader { width: 100%; background: #000; border-radius: 12px; overflow: hidden; min-height: 240px; }
+    .controls { display: flex; gap: 8px; margin: 12px 0; }
+    button.btn { flex: 1; padding: 12px; font-size: 1rem; border: 0; border-radius: 8px; cursor: pointer;
+                 background: #0b5394; color: #fff; }
+    button.btn.secondary { background: #e4e7eb; color: #1f2933; }
+    button.btn:disabled { opacity: .5; cursor: default; }
+
+    #status { padding: 16px; border-radius: 10px; font-size: 1.05rem; font-weight: 600; text-align: center;
+              background: #e4e7eb; min-height: 58px; }
+    #status.ok   { background: #d3f9d8; color: #1b5e20; }
+    #status.late { background: #ffe8cc; color: #8a4b00; }
+    #status.warn { background: #fff3bf; color: #7a5c00; }
+    #status.err  { background: #ffe3e3; color: #a61e1e; }
+    #status.busy { background: #e7f0fb; color: #0b5394; }
+    #status small { display: block; font-weight: 400; font-size: .85rem; margin-top: 4px; }
+
+    .manual { display: flex; gap: 8px; margin-top: 12px; }
+    .manual input { flex: 2; padding: 12px; font-size: 1rem; border: 1px solid #cbd2d9; border-radius: 8px; }
+
+    details { background: #fff; border-radius: 10px; margin-top: 18px; padding: 4px 14px; }
+    summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; margin: 6px 0 12px; }
+    .grid fieldset { border: 1px solid #e4e7eb; border-radius: 8px; padding: 8px 10px 10px; margin: 0; }
+    .grid legend { font-size: .85rem; font-weight: 600; padding: 0 4px; }
+    .field { display: flex; flex-direction: column; gap: 4px; font-size: .82rem; color: #52606d; margin-top: 6px; }
+    .field input { padding: 9px; font-size: 1rem; border: 1px solid #cbd2d9; border-radius: 8px; width: 100%; }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+    .msg { font-size: .88rem; margin: 0 0 12px; min-height: 1.2em; }
+
+    h3 { font-size: .95rem; margin: 20px 0 8px; }
+    ul { list-style: none; padding: 0; margin: 0; }
+    li { background: #fff; border-radius: 8px; padding: 10px 12px; margin-bottom: 6px; font-size: .88rem;
+         display: flex; flex-direction: column; gap: 2px; border-left: 4px solid #cbd2d9; }
+    li.saved   { border-left-color: #2f9e44; }
+    li.pending { border-left-color: #e8590c; }
+    li.error   { border-left-color: #c92a2a; }
+    li .t { color: #616e7c; font-size: .8rem; }
+    #count { font-weight: 400; color: #616e7c; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>QR Attendance Scanner</h1>
+      <p id="today"></p>
+    </div>
+    <div id="clock"></div>
+  </header>
+
+  <main>
+    <div id="net"><span><span class="dot"></span><span id="netText">Checking connection…</span></span>
+      <button id="syncBtn">Sync now</button></div>
+
+    <div class="label-row">
+      <h2>Recording</h2>
+      <label class="auto"><input type="checkbox" id="autoMode" checked> Auto-select by time</label>
+    </div>
+    <div class="sessions">
+      <button class="session" data-session="AM_IN"><span class="group">Morning</span><strong>Time-In</strong><small id="lbl-AM_IN"></small></button>
+      <button class="session" data-session="AM_OUT"><span class="group">Morning</span><strong>Time-Out</strong><small id="lbl-AM_OUT"></small></button>
+      <button class="session" data-session="PM_IN"><span class="group">Afternoon</span><strong>Time-In</strong><small id="lbl-PM_IN"></small></button>
+      <button class="session" data-session="PM_OUT"><span class="group">Afternoon</span><strong>Time-Out</strong><small id="lbl-PM_OUT"></small></button>
+    </div>
+
+    <div id="reader"></div>
+    <div class="controls">
+      <button class="btn" id="startBtn">Start camera</button>
+      <button class="btn secondary" id="stopBtn" disabled>Stop</button>
+    </div>
+    <div class="controls">
+      <button class="btn secondary" id="photoBtn">📷 Scan from photo</button>
+    </div>
+    <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
+    <div id="fileReader" style="display:none"></div>
+
+    <div id="status">Tap "Start camera" to begin.</div>
+
+    <div class="manual">
+      <input id="manualInput" placeholder="Type an ID or use a USB QR scanner" autocomplete="off">
+      <button class="btn secondary" id="manualBtn">Submit</button>
+    </div>
+
+    <details id="settings">
+      <summary>⚙ Schedule settings</summary>
+      <div class="grid">
+        <fieldset>
+          <legend>Morning</legend>
+          <label class="field">Time-In <input type="time" id="amIn"></label>
+          <label class="field">Time-Out <input type="time" id="amOut"></label>
+        </fieldset>
+        <fieldset>
+          <legend>Afternoon</legend>
+          <label class="field">Time-In <input type="time" id="pmIn"></label>
+          <label class="field">Time-Out <input type="time" id="pmOut"></label>
+        </fieldset>
+      </div>
+      <div class="row2">
+        <label class="field">Grace period (minutes before "Late")
+          <input type="number" id="grace" min="0" max="120" step="1" value="0"></label>
+        <label class="field">Admin PIN
+          <input type="password" id="pin" inputmode="numeric" autocomplete="off" placeholder="Required to save"></label>
+      </div>
+      <div class="controls"><button class="btn" id="saveBtn">Save schedule</button></div>
+      <p class="msg" id="schedMsg">Saving needs internet. Every device picks up the new schedule the next time it is online.</p>
+      <div class="controls"><button class="btn secondary" id="refreshBtn">Refresh student list &amp; schedule</button></div>
+      <p class="msg" id="rosterMsg"></p>
+    </details>
+
+    <h3>Recent scans on this device <span id="count"></span></h3>
+    <ul id="log"></ul>
+  </main>
+
+  <script>
+    // ============ SETTINGS ============
+    // Web app URL ending in /exec. Required for offline mode (GitHub Pages). Leave '' only when served by Apps Script.
+    const API_URL = 'https://script.google.com/macros/s/AKfycbzAHTFF_J_ln-249fLiJlUYk9cF4iJynhrAmcQNAVPFNpQULGem_IxCgldSsyL4p3XM/exec';
+    const COOLDOWN_MS   = 3000;   // ignore the same QR code for 3 seconds
+    const SYNC_EVERY_MS = 20000;  // try to send waiting scans every 20 seconds
+    const REQUEST_TIMEOUT_MS = 20000;
+    // ==================================
+
+    const SESSION_LABELS = { AM_IN: 'Morning Time-In', AM_OUT: 'Morning Time-Out',
+                             PM_IN: 'Afternoon Time-In', PM_OUT: 'Afternoon Time-Out' };
+    const $ = id => document.getElementById(id);
+
+    // ---------- device storage ----------
+    const store = {
+      get(k, d) { try { const v = localStorage.getItem('qa_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+      set(k, v) { try { localStorage.setItem('qa_' + k, JSON.stringify(v)); } catch (e) {} }
+    };
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); // ask the browser not to clear saved scans
+
+    let schedule = store.get('schedule', { amIn: '08:00', amOut: '12:00', pmIn: '13:00', pmOut: '17:00', grace: 0 });
+    let roster   = store.get('roster', {});            // { ID: name } — for showing names offline
+    let queue    = store.get('queue', []);             // scans saved on this device, not yet in the Sheet
+    let logItems = store.get('log', []);               // recent scans shown on screen
+    let deviceId = store.get('device', null);
+    if (!deviceId) { deviceId = 'D' + Math.random().toString(36).slice(2, 8).toUpperCase(); store.set('device', deviceId); }
+
+    let session = 'AM_IN', scanner = null, lastText = '', lastTime = 0, syncing = false, online = null;
+
+    // ---------- helpers ----------
+    const toMin = hhmm => { const p = String(hhmm).split(':'); return (+p[0]) * 60 + (+p[1]); };
+    const fmt12 = hhmm => { const m = toMin(hhmm), h = Math.floor(m / 60);
+      return ((h % 12) || 12) + ':' + String(m % 60).padStart(2, '0') + ' ' + (h < 12 ? 'AM' : 'PM'); };
+    const timeStr = d => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const dateKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const normId = id => String(id || '').trim().toUpperCase();
+    function parseQr(text) {
+      text = String(text || '').trim();
+      if (text.charAt(0) === '{') { try { const o = JSON.parse(text);
+        return { id: String(o.id || o.studentId || '').trim(), name: String(o.name || o.fullName || '').trim() }; } catch (e) {} }
+      const p = text.split('|'); return { id: p[0].trim(), name: p.slice(1).join('|').trim() };
+    }
+    function setStatus(html, kind) { $('status').innerHTML = html; $('status').className = kind || ''; }
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    function beep(ok) {
+      try { const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = ok ? 880 : 220; g.gain.value = 0.15;
+        o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + (ok ? 0.15 : 0.4)); } catch (e) {}
+      if (navigator.vibrate) navigator.vibrate(ok ? 80 : [80, 60, 80]);
+    }
+
+    // ---------- talking to Apps Script ----------
+    function callApi(req) {
+      if (API_URL) {
+        const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+        return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                                body: JSON.stringify(req), signal: ctrl.signal })
+          .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          .finally(() => clearTimeout(t));
+      }
+      if (window.google && google.script) return new Promise((resolve, reject) =>
+        google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).api(req));
+      return Promise.reject(new Error('API_URL is not set'));
+    }
+
+    // ---------- connection indicator ----------
+    function renderNet() {
+      const n = queue.length;
+      $('net').className = online === true ? 'online' : online === false ? 'offline' : '';
+      const waiting = n ? n + ' scan' + (n > 1 ? 's' : '') + ' saved on this device, waiting to sync' : 'all scans synced';
+      $('netText').textContent = (online === false ? 'Offline · ' : online === true ? 'Online · ' : '') + waiting;
+      $('syncBtn').disabled = syncing || !n;
+      $('syncBtn').textContent = syncing ? 'Syncing…' : 'Sync now';
+    }
+
+    // ---------- sessions ----------
+    function autoSession(d) {
+      const now = d.getHours() * 60 + d.getMinutes();
+      const a = toMin(schedule.amIn), b = toMin(schedule.amOut), c = toMin(schedule.pmIn), e = toMin(schedule.pmOut);
+      if (now < (a + b) / 2) return 'AM_IN';
+      if (now < (b + c) / 2) return 'AM_OUT';
+      if (now < (c + e) / 2) return 'PM_IN';
+      return 'PM_OUT';
+    }
+    function selectSession(s) {
+      session = s;
+      document.querySelectorAll('.session').forEach(b => b.classList.toggle('active', b.dataset.session === s));
+    }
+    function renderSchedule() {
+      ['AM_IN', 'AM_OUT', 'PM_IN', 'PM_OUT'].forEach(k => {
+        const key = { AM_IN: 'amIn', AM_OUT: 'amOut', PM_IN: 'pmIn', PM_OUT: 'pmOut' }[k];
+        $('lbl-' + k).textContent = fmt12(schedule[key]);
+        $(key).value = schedule[key];
+      });
+      $('grace').value = schedule.grace || 0;
+      if ($('autoMode').checked) selectSession(autoSession(new Date()));
+    }
+    document.querySelectorAll('.session').forEach(b => b.onclick = () => {
+      $('autoMode').checked = false; selectSession(b.dataset.session);
+      setStatus('Recording: ' + SESSION_LABELS[session], '');
+    });
+    $('autoMode').onchange = () => { if ($('autoMode').checked) selectSession(autoSession(new Date())); };
+    function tick() {
+      const d = new Date();
+      $('clock').textContent = timeStr(d);
+      $('today').textContent = d.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+      if ($('autoMode').checked) selectSession(autoSession(d));
+    }
+
+    // Provisional status shown right away (the Sheet recalculates it when the scan syncs)
+    function localStatus(s, d) {
+      const key = { AM_IN: 'amIn', AM_OUT: 'amOut', PM_IN: 'pmIn', PM_OUT: 'pmOut' }[s];
+      const m = d.getHours() * 60 + d.getMinutes(), sched = toMin(schedule[key]);
+      if (s.endsWith('IN') && m > sched + Number(schedule.grace || 0)) return 'Late';
+      if (s.endsWith('OUT') && m < sched) return 'Early out';
+      return 'On time';
+    }
+
+    // ---------- log on screen ----------
+    function renderLog() {
+      $('log').innerHTML = '';
+      logItems.slice(0, 30).forEach(it => {
+        const li = document.createElement('li'); li.className = it.state;
+        const who = document.createElement('span'), t = document.createElement('span'); t.className = 't';
+        who.textContent = (it.name || 'ID ' + it.id) + (it.name ? ' (' + it.id + ')' : '') + (it.note ? ' — ' + it.note : '');
+        t.textContent = SESSION_LABELS[it.session] + ' · ' + it.time + ' · ' +
+                        (it.state === 'saved' ? 'In Sheet ✔' : it.state === 'pending' ? 'Waiting to sync' : 'Not saved');
+        li.appendChild(who); li.appendChild(t); $('log').appendChild(li);
+      });
+      const today = dateKey(new Date());
+      const n = logItems.filter(i => i.date === today && i.state !== 'error').length;
+      $('count').textContent = n ? '· ' + n + ' today' : '';
+    }
+    function updateLog(uid, patch) {
+      const it = logItems.find(i => i.uid === uid);
+      if (it) Object.assign(it, patch);
+      store.set('log', logItems); renderLog();
+    }
+
+    // ---------- scanning (always saved on the device first) ----------
+    function handleScan(text) {
+      const nowMs = Date.now();
+      if (text === lastText && nowMs - lastTime < COOLDOWN_MS) return;
+      lastText = text; lastTime = nowMs;
+
+      const p = parseQr(text);
+      if (!p.id) { setStatus('✖ Not a valid student QR code.', 'err'); beep(false); return; }
+      const d = new Date(nowMs), today = dateKey(d);
+      const name = roster[normId(p.id)] || p.name || '';
+
+      // Same student + same session already scanned on THIS device today?
+      const dup = logItems.find(i => i.date === today && normId(i.id) === normId(p.id) &&
+                                     i.session === session && i.state !== 'error');
+      if (dup) {
+        setStatus('⚠ ' + esc(name || p.id) + ' already has ' + SESSION_LABELS[session] + ' at ' + dup.time + '.', 'warn');
+        beep(false); return;
+      }
+
+      const scan = { uid: deviceId + '-' + nowMs.toString(36), qr: text, session: session, ts: nowMs };
+      queue.push(scan); store.set('queue', queue);
+      logItems.unshift({ uid: scan.uid, id: p.id, name: name, session: session, time: timeStr(d), date: today, state: 'pending' });
+      logItems = logItems.slice(0, 200); store.set('log', logItems); renderLog();
+
+      const st = localStatus(session, d);
+      setStatus('✔ ' + SESSION_LABELS[session] + ': ' + esc(name || 'ID ' + p.id) +
+                (st === 'On time' ? '' : ' · ' + st) + ' · ' + timeStr(d) +
+                '<small>' + (online === false ? 'Saved on this device. It will go to the Sheet when internet is back.'
+                                               : 'Saved on this device. Sending to the Sheet…') + '</small>',
+                st === 'On time' ? 'ok' : 'late');
+      beep(true); renderNet();
+      syncNow();
+    }
+
+    // ---------- sync ----------
+    function syncNow() {
+      if (syncing || !queue.length) { renderNet(); return Promise.resolve(); }
+      syncing = true; renderNet();
+      const batch = queue.slice(0, 50);
+      return callApi({ action: 'sync', device: deviceId, sentAt: Date.now(), scans: batch })
+        .then(res => {
+          online = true;
+          if (!res || !res.ok || !Array.isArray(res.results)) throw new Error((res && res.message) || 'Bad reply');
+          const done = {};
+          res.results.forEach(r => {
+            done[r.uid] = true;
+            if (r.ok) updateLog(r.uid, { state: 'saved', name: r.name, time: r.time, note: r.status !== 'On time' ? r.status : '' });
+            else if (r.duplicate) updateLog(r.uid, { state: 'saved', name: r.name, note: 'already recorded at ' + r.time });
+            else updateLog(r.uid, { state: 'error', note: r.message });
+          });
+          queue = queue.filter(s => !done[s.uid]); store.set('queue', queue);
+        })
+        .catch(() => { online = false; })
+        .finally(() => {
+          syncing = false; renderNet();
+          if (online && queue.length) setTimeout(syncNow, 500); // more than 50 waiting: keep going
+        });
+    }
+    $('syncBtn').onclick = () => syncNow();
+    window.addEventListener('online', () => { syncNow(); loadBootstrap(true); });
+    window.addEventListener('offline', () => { online = false; renderNet(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
+
+    // ---------- student list & schedule (cached for offline) ----------
+    function loadBootstrap(quiet) {
+      return callApi({ action: 'getBootstrap' }).then(res => {
+        if (!res || !res.ok) throw new Error((res && res.message) || 'Bad reply');
+        online = true;
+        schedule = res.schedule; store.set('schedule', schedule);
+        roster = res.roster || {}; store.set('roster', roster); store.set('rosterTime', Date.now());
+        renderSchedule(); renderNet();
+        $('rosterMsg').textContent = '✔ ' + Object.keys(roster).length + ' students and the schedule are saved on this device.';
+        const skew = res.serverTime ? Math.round((Date.now() - res.serverTime) / 60000) : 0;
+        if (Math.abs(skew) >= 2 && !quiet) setStatus('⚠ This device\'s clock is ' + Math.abs(skew) +
+          ' minutes ' + (skew > 0 ? 'fast' : 'slow') + '. Turn on automatic date & time in the phone settings.', 'warn');
+      }).catch(() => {
+        online = false; renderNet();
+        const t = store.get('rosterTime', 0);
+        $('rosterMsg').textContent = t ? 'Offline — using the student list saved ' + new Date(t).toLocaleString() + '.'
+                                       : 'Offline — no student list saved yet. Names will show once synced.';
+      });
+    }
+    $('refreshBtn').onclick = () => { $('rosterMsg').textContent = 'Refreshing…'; loadBootstrap(); };
+
+    $('saveBtn').onclick = () => {
+      const s = { amIn: $('amIn').value, amOut: $('amOut').value, pmIn: $('pmIn').value, pmOut: $('pmOut').value, grace: $('grace').value };
+      if (!s.amIn || !s.amOut || !s.pmIn || !s.pmOut) { $('schedMsg').textContent = '✖ Please set all four times.'; return; }
+      if (!(toMin(s.amIn) < toMin(s.amOut) && toMin(s.amOut) <= toMin(s.pmIn) && toMin(s.pmIn) < toMin(s.pmOut))) {
+        $('schedMsg').textContent = '✖ Times must go in order: AM in < AM out ≤ PM in < PM out.'; return; }
+      $('saveBtn').disabled = true; $('schedMsg').textContent = 'Saving…';
+      callApi({ action: 'saveSchedule', schedule: s, pin: $('pin').value }).then(res => {
+        online = true;
+        if (res.ok) { schedule = res.schedule; store.set('schedule', schedule); renderSchedule();
+                      $('schedMsg').textContent = '✔ Schedule saved for all devices.'; $('pin').value = ''; }
+        else $('schedMsg').textContent = '✖ ' + res.message;
+      }).catch(() => { online = false; $('schedMsg').textContent = '✖ No internet. Saving the schedule needs a connection — try again when online.'; })
+        .finally(() => { $('saveBtn').disabled = false; renderNet(); });
+    };
+
+    // ---------- camera, photo, manual ----------
+    $('startBtn').onclick = () => {
+      if (typeof Html5Qrcode === 'undefined') { setStatus('✖ The scanner library did not load. Open this page once with internet so it can be saved for offline use.', 'err'); return; }
+      if (!scanner) scanner = new Html5Qrcode('reader');
+      setStatus('Starting camera…', 'busy');
+      scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 240, height: 240 } }, t => handleScan(t), () => {})
+        .then(() => { $('startBtn').disabled = true; $('stopBtn').disabled = false;
+                      setStatus('Ready — scan a QR code. Recording: ' + SESSION_LABELS[session], ''); })
+        .catch(err => {
+          const m = String(err);
+          if (/NotAllowed|Permission/i.test(m)) setStatus('✖ Camera blocked. Allow camera access in the browser settings, or use "Scan from photo".', 'err');
+          else if (/NotFound/i.test(m)) setStatus('✖ No camera found. Use "Scan from photo" or a USB QR scanner.', 'err');
+          else if (/NotReadable/i.test(m)) setStatus('✖ Another app is using the camera. Close it and try again.', 'err');
+          else setStatus('✖ Camera error: ' + esc(m), 'err');
+        });
+    };
+    $('stopBtn').onclick = () => { if (scanner) scanner.stop().then(() => {
+      $('startBtn').disabled = false; $('stopBtn').disabled = true; setStatus('Camera stopped.', ''); }); };
+
+    $('photoBtn').onclick = () => $('photoInput').click();
+    $('photoInput').onchange = e => {
+      const f = e.target.files[0]; if (!f) return;
+      if (typeof Html5Qrcode === 'undefined') { setStatus('✖ The scanner library did not load.', 'err'); return; }
+      setStatus('Reading photo…', 'busy');
+      new Html5Qrcode('fileReader').scanFile(f, false)
+        .then(t => { lastText = ''; handleScan(t); })
+        .catch(() => { setStatus('✖ No QR code found in that photo. Try again closer.', 'err'); beep(false); })
+        .finally(() => { e.target.value = ''; });
+    };
+    $('manualBtn').onclick = () => {
+      const v = $('manualInput').value.trim(); if (!v) return;
+      lastText = ''; handleScan(v); $('manualInput').value = ''; $('manualInput').focus();
+    };
+    $('manualInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('manualBtn').click(); });
+
+    // ---------- offline page cache (GitHub Pages only) ----------
+    if ('serviceWorker' in navigator && API_URL && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+
+    // ---------- start ----------
+    renderSchedule(); renderLog(); renderNet(); tick();
+    setInterval(tick, 15000);
+    setInterval(syncNow, SYNC_EVERY_MS);
+    loadBootstrap().then(syncNow);
+  </script>
+</body>
+</html>

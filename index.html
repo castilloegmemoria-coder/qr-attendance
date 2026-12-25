@@ -25,6 +25,8 @@
     #net.online  .dot { background: #2f9e44; }
     #net.offline .dot { background: #e8590c; }
     #net.offline { background: #fff4e6; }
+    #net.problem { background: #ffe3e3; color: #a61e1e; }
+    #net.problem .dot { background: #c92a2a; }
     #syncBtn { padding: 7px 12px; font-size: .85rem; border: 0; border-radius: 8px; background: #e4e7eb;
                cursor: pointer; white-space: nowrap; }
 
@@ -209,7 +211,17 @@
         const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
         return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                                 body: JSON.stringify(req), signal: ctrl.signal })
-          .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          .catch(err => { const e = new Error('No connection'); e.kind = 'network'; throw e; })
+          .then(r => r.text().then(txt => {
+            let data;
+            try { data = JSON.parse(txt); } catch (x) {
+              const e = new Error(/<html|<!DOCTYPE/i.test(txt)
+                ? 'The script link returned a web page instead of data. In Apps Script, check that Who has access = Anyone and deploy a New version.'
+                : 'Unexpected reply from the script (HTTP ' + r.status + ').');
+              e.kind = 'server'; throw e;
+            }
+            return data;
+          }))
           .finally(() => clearTimeout(t));
       }
       if (window.google && google.script) return new Promise((resolve, reject) =>
@@ -217,12 +229,30 @@
       return Promise.reject(new Error('API_URL is not set'));
     }
 
+    // A reply from the script that isn't what this page expects (usually an old Code.gs still deployed)
+    let serverProblem = '';
+    function scriptReplyProblem(res) {
+      const msg = (res && res.message) || 'Unexpected reply';
+      if (/Unknown request/i.test(msg)) return 'Connected, but the Apps Script is running an older Code.gs (' + msg +
+        '). Paste the newest Code.gs, then Deploy > Manage deployments > pencil > New version > Deploy.';
+      return 'Connected, but the script replied: ' + msg;
+    }
+    function handleApiError(err) {
+      if (err && err.kind === 'server') { online = true; serverProblem = err.message; }
+      else { online = false; }
+    }
+
     // ---------- connection indicator ----------
     function renderNet() {
       const n = queue.length;
-      $('net').className = online === true ? 'online' : online === false ? 'offline' : '';
       const waiting = n ? n + ' scan' + (n > 1 ? 's' : '') + ' saved on this device, waiting to sync' : 'all scans synced';
-      $('netText').textContent = (online === false ? 'Offline · ' : online === true ? 'Online · ' : '') + waiting;
+      if (serverProblem) {
+        $('net').className = 'problem';
+        $('netText').textContent = '⚠ ' + serverProblem + (n ? ' · ' + waiting : '');
+      } else {
+        $('net').className = online === true ? 'online' : online === false ? 'offline' : '';
+        $('netText').textContent = (online === false ? 'Offline (no connection to the script) · ' : online === true ? 'Online · ' : '') + waiting;
+      }
       $('syncBtn').disabled = syncing || !n;
       $('syncBtn').textContent = syncing ? 'Syncing…' : 'Sync now';
     }
@@ -333,7 +363,10 @@
       return callApi({ action: 'sync', device: deviceId, sentAt: Date.now(), scans: batch })
         .then(res => {
           online = true;
-          if (!res || !res.ok || !Array.isArray(res.results)) throw new Error((res && res.message) || 'Bad reply');
+          if (!res || !res.ok || !Array.isArray(res.results)) {
+            const e = new Error(scriptReplyProblem(res)); e.kind = 'server'; throw e;
+          }
+          serverProblem = '';
           const done = {};
           res.results.forEach(r => {
             done[r.uid] = true;
@@ -343,7 +376,7 @@
           });
           queue = queue.filter(s => !done[s.uid]); store.set('queue', queue);
         })
-        .catch(() => { online = false; })
+        .catch(handleApiError)
         .finally(() => {
           syncing = false; renderNet();
           if (online && queue.length) setTimeout(syncNow, 500); // more than 50 waiting: keep going
@@ -357,8 +390,9 @@
     // ---------- student list & schedule (cached for offline) ----------
     function loadBootstrap(quiet) {
       return callApi({ action: 'getBootstrap' }).then(res => {
-        if (!res || !res.ok) throw new Error((res && res.message) || 'Bad reply');
         online = true;
+        if (!res || !res.ok) { const e = new Error(scriptReplyProblem(res)); e.kind = 'server'; throw e; }
+        serverProblem = '';
         schedule = res.schedule; store.set('schedule', schedule);
         roster = res.roster || {}; store.set('roster', roster); store.set('rosterTime', Date.now());
         renderSchedule(); renderNet();
@@ -366,8 +400,9 @@
         const skew = res.serverTime ? Math.round((Date.now() - res.serverTime) / 60000) : 0;
         if (Math.abs(skew) >= 2 && !quiet) setStatus('⚠ This device\'s clock is ' + Math.abs(skew) +
           ' minutes ' + (skew > 0 ? 'fast' : 'slow') + '. Turn on automatic date & time in the phone settings.', 'warn');
-      }).catch(() => {
-        online = false; renderNet();
+      }).catch(err => {
+        handleApiError(err); renderNet();
+        if (serverProblem) { $('rosterMsg').textContent = '✖ ' + serverProblem; return; }
         const t = store.get('rosterTime', 0);
         $('rosterMsg').textContent = t ? 'Offline — using the student list saved ' + new Date(t).toLocaleString() + '.'
                                        : 'Offline — no student list saved yet. Names will show once synced.';
@@ -386,7 +421,8 @@
         if (res.ok) { schedule = res.schedule; store.set('schedule', schedule); renderSchedule();
                       $('schedMsg').textContent = '✔ Schedule saved for all devices.'; $('pin').value = ''; }
         else $('schedMsg').textContent = '✖ ' + res.message;
-      }).catch(() => { online = false; $('schedMsg').textContent = '✖ No internet. Saving the schedule needs a connection — try again when online.'; })
+      }).catch(err => { handleApiError(err);
+        $('schedMsg').textContent = '✖ ' + (serverProblem || 'No connection to the script. Saving the schedule needs internet — try again when online.'); })
         .finally(() => { $('saveBtn').disabled = false; renderNet(); });
     };
 

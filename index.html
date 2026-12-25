@@ -148,6 +148,8 @@
       <p class="msg" id="schedMsg">Saving needs internet. Every device picks up the new schedule the next time it is online.</p>
       <div class="controls"><button class="btn secondary" id="refreshBtn">Refresh student list &amp; schedule</button></div>
       <p class="msg" id="rosterMsg"></p>
+      <div class="controls"><button class="btn secondary" id="clearLogBtn">Clear this device's scan history</button></div>
+      <p class="msg" id="clearMsg">Use this after clearing a day's records in the Sheet, so this device accepts those students again. Scans still waiting to sync are kept.</p>
     </details>
 
     <h3>Recent scans on this device <span id="count"></span></h3>
@@ -233,7 +235,7 @@
     let serverProblem = '';
     function scriptReplyProblem(res) {
       const msg = (res && res.message) || 'Unexpected reply';
-      if (/Unknown request/i.test(msg)) return 'Connected, but the Apps Script is running an older Code.gs (' + msg +
+      if (/Unknown request|Invalid or empty QR/i.test(msg)) return 'Connected, but the Apps Script is running an older Code.gs (' + msg +
         '). Paste the newest Code.gs, then Deploy > Manage deployments > pencil > New version > Deploy.';
       return 'Connected, but the script replied: ' + msg;
     }
@@ -408,6 +410,15 @@
                                        : 'Offline — no student list saved yet. Names will show once synced.';
       });
     }
+    $('clearLogBtn').onclick = () => {
+      const synced = logItems.filter(i => i.state !== 'pending').length;
+      if (!synced) { $('clearMsg').textContent = 'Nothing to clear. Scans waiting to sync are always kept.'; return; }
+      if (!confirm('Clear ' + synced + ' synced scan(s) from this device\'s list? The records in the Sheet are not affected.')) return;
+      logItems = logItems.filter(i => i.state === 'pending');
+      store.set('log', logItems); renderLog(); lastText = '';
+      $('clearMsg').textContent = '✔ Cleared. This device will accept those students again.' +
+        (queue.length ? ' (' + queue.length + ' scan(s) still waiting to sync were kept.)' : '');
+    };
     $('refreshBtn').onclick = () => { $('rosterMsg').textContent = 'Refreshing…'; loadBootstrap(); };
 
     $('saveBtn').onclick = () => {

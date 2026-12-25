@@ -1,6 +1,6 @@
 // Service worker: keeps a copy of the scanner page and the QR library on the device,
 // so the page opens and scans even with no internet. Scans themselves are stored by index.html.
-const CACHE = 'qr-attendance-v3';
+const CACHE = 'qr-attendance-v3-2';
 const LOCAL_FILES = ['./', './index.html'];
 const LIBRARY = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
 
